@@ -1,0 +1,9 @@
+[package]
+name = "ray_tracer_stage_2"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+glam = "0.34.1"
+image = "0.25.10"
+material = "0.1.1"
