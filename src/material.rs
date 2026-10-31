@@ -3,12 +3,10 @@ use crate::film::Color;
 use crate::scene::Scene;
 use crate::shape::Hit;
 
-// Constant ambient term as a fraction of the diffuse color. Keeps shadowed
-// regions from going pure black so the geometry stays readable.
+// Constant ambient term as a fraction of the diffuse color
 const AMBIENT: f32 = 0.08;
 
-// Offset (along the surface normal) for shadow rays, to avoid a surface
-// shadowing itself because of floating-point error ("shadow acne").
+// Offset (along the surface normal) for shadow rays, to avoid shadow acne
 const SHADOW_BIAS: f32 = 1e-3;
 
 #[derive(Clone, Copy)]
@@ -18,15 +16,10 @@ pub struct Material {
     pub shininess: f32,   // p: Phong power; higher = tighter, sharper highlight
 }
 
-// Blinn-Phong shading of the point described by `hit`.
-//   view_dir: unit vector from the surface point toward the eye/camera
-//
-//   color = ambient + sum over lights of  I * (k_d * max(n·l, 0)
-//                                              + k_s * max(n·h, 0)^p)
-//
-// where l is the direction to the light and h = normalize(l + v) is the
-// half-vector. With k_s = 0 this reduces to Lambert shading.
-// Lights blocked by another object (hard shadows) contribute nothing.
+// Blinn-Phong shading of the point described by the hit structure.
+// view_dir: unit vector from the surface point toward the camera
+// color = ambient + sum over lights of  I * (k_d * max(n·l, 0) + k_s * max(n·h, 0)^p)
+// where l is the direction to the light and h = normalize(l + v) is the half-vector. k_s = 0 makes it Lambert shading.
 pub fn shade_pixel(hit: &Hit, view_dir: Vec3, scene: &Scene) -> Color {
     let mat = hit.material;
     let n = hit.n.normalize();
@@ -44,7 +37,7 @@ pub fn shade_pixel(hit: &Hit, view_dir: Vec3, scene: &Scene) -> Color {
             continue; // light is behind the surface
         }
 
-        // Hard shadow: start the ray slightly off the surface and stop at the light
+        // Start the ray slightly off the surface and stop at the light
         let shadow_origin = hit.p + n * SHADOW_BIAS;
         if scene.is_occluded(shadow_origin, l, dist) {
             continue;

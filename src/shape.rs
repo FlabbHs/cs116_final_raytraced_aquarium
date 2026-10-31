@@ -1,12 +1,14 @@
 use glam::{Vec3, Mat4};
 use crate::material::Material;
 
+// Local hit information in the shape's own coordinate system.
 pub struct LocalHit {
     pub t: f32,
     pub p: Vec3,
     pub n: Vec3,
 }
 
+// Calls shape_hit on the underlying shape, then transforms the local hit information into world space.
 pub struct Hit {
     pub t: f32,
     pub p: Vec3,

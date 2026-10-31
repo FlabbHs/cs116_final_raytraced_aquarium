@@ -35,7 +35,6 @@ impl Scene {
     }
 
     // True if anything blocks the segment origin -> origin + t_max * direction.
-    // Used for shadow rays; we only need to know *whether* something is hit.
     pub fn is_occluded(&self, origin: Vec3, direction: Vec3, t_max: f32) -> bool {
         self.objects
             .iter()

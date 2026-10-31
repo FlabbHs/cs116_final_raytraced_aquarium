@@ -7,6 +7,7 @@ mod render;
 mod scene;
 mod shape;
 mod sphere;
+mod triangle;
 
 use camera::Camera;
 use film::Color;
@@ -83,7 +84,6 @@ fn main() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
 
     // Image 1: pure Lambert shading (no specular term), two lights.
-    // A warm key light from the upper left and a cool fill from the right.
     {
         let scene = four_sphere_scene(
             vec![
@@ -158,9 +158,8 @@ fn main() {
 
     // Image 4: four spheres of the same color, each with a different shininess
     // (Blinn-Phong power). Low to high, left to right, so the highlight
-    // tightens from a broad sheen to a small hard spot.
     {
-        let color = Color::new(0.7, 0.1, 0.1);
+        let color = Color::yellow();
         let mut scene = Scene::new();
         scene.add(make_ground(ground_material()));
         let shininess = [4.0, 16.0, 64.0, 256.0];
@@ -169,7 +168,7 @@ fn main() {
             scene.add(make_sphere(Vec3::new(x, 1.0, -1.0), 1.0, blinn_phong(color, *p)));
         }
         scene.add_light(PointLight::new(Vec3::new(0.0, 7.0, 6.0), Color::white() * 0.9));
-        scene.add_light(PointLight::new(Vec3::new(-4.0, 3.0, 3.0), Color::new(0.8, 0.8, 1.0) * 0.5));
+        scene.add_light(PointLight::new(Vec3::new(-4.0, 3.0, 3.0), Color::blue()));
         let camera = Camera::new(
             Vec3::new(0.0, 3.0, 9.0),
             Vec3::new(0.0, 0.8, -1.0),
