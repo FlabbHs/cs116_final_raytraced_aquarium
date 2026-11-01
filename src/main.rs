@@ -19,6 +19,7 @@ use render::{render, WIDTH, HEIGHT};
 use scene::Scene;
 use shape::{Object, Transform};
 use sphere::Sphere;
+use triangle::Triangle;
 
 // A sphere of the given radius centered at `center`, with the given material.
 fn make_sphere(center: Vec3, radius: f32, material: Material) -> Object {
@@ -27,6 +28,11 @@ fn make_sphere(center: Vec3, radius: f32, material: Material) -> Object {
         Transform::new(Vec3::ZERO, Vec3::ONE, center), // rotate, scale, translate
         material,
     )
+}
+
+// A single triangle with corners a, b, c, placed with the given transform.
+fn make_triangle(a: Vec3, b: Vec3, c: Vec3, transform: Transform, material: Material) -> Object {
+    Object::new(Box::new(Triangle::new(a, b, c)), transform, material)
 }
 
 // The ground: the y = 0 plane, with no rotation or translation.
@@ -83,99 +89,19 @@ fn save(name: &str, camera: &Camera, scene: &Scene) {
 fn main() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
 
-    // Image 1: pure Lambert shading (no specular term), two lights.
     {
-        let scene = four_sphere_scene(
-            vec![
-                PointLight::new(Vec3::new(-4.0, 6.0, 3.0), Color::new(1.0, 0.85, 0.7) * 1.0),
-                PointLight::new(Vec3::new(5.0, 3.0, 4.0), Color::new(0.4, 0.5, 0.9) * 0.6),
-            ],
-            [
-                lambert(Color::new(0.85, 0.2, 0.2)),
-                lambert(Color::new(0.2, 0.7, 0.3)),
-                lambert(Color::new(0.2, 0.4, 0.9)),
-                lambert(Color::new(0.9, 0.8, 0.2)),
-            ],
-        );
-        let camera = Camera::new(
-            Vec3::new(0.0, 3.5, 9.0),
-            Vec3::new(0.0, 0.5, -1.0),
-            Vec3::Y,
-            45.0,
-            aspect,
-        );
-        save("image1.png", &camera, &scene);
-    }
-
-    // Image 2: Blinn-Phong shading with specular highlights, two colored lights
-    // placed on opposite sides so the highlights and shadows fall in different places.
-    {
-        let scene = four_sphere_scene(
-            vec![
-                PointLight::new(Vec3::new(-6.0, 5.0, 5.0), Color::white() * 0.9),
-                PointLight::new(Vec3::new(6.0, 2.5, -2.0), Color::new(1.0, 0.4, 0.3) * 0.7),
-            ],
-            [
-                blinn_phong(Color::new(0.8, 0.8, 0.9), 32.0),
-                blinn_phong(Color::new(0.3, 0.6, 0.9), 64.0),
-                blinn_phong(Color::new(0.9, 0.5, 0.2), 16.0),
-                blinn_phong(Color::new(0.5, 0.9, 0.5), 96.0),
-            ],
-        );
-        let camera = Camera::new(
-            Vec3::new(-7.0, 3.0, 6.0),
-            Vec3::new(0.0, 0.5, -1.0),
-            Vec3::Y,
-            45.0,
-            aspect,
-        );
-        save("image2.png", &camera, &scene);
-    }
-
-    // Image 3: mixed. Two spheres Lambert, two Blinn-Phong, from a high angle.
-    {
-        let scene = four_sphere_scene(
-            vec![
-                PointLight::new(Vec3::new(3.0, 8.0, 4.0), Color::new(1.0, 0.95, 0.9) * 0.9),
-                PointLight::new(Vec3::new(-5.0, 4.0, -3.0), Color::new(0.6, 0.7, 1.0) * 0.7),
-            ],
-            [
-                lambert(Color::new(0.7, 0.3, 0.7)),
-                blinn_phong(Color::new(0.2, 0.8, 0.8), 48.0),
-                lambert(Color::new(0.9, 0.6, 0.2)),
-                blinn_phong(Color::new(0.8, 0.2, 0.3), 24.0),
-            ],
-        );
-        let camera = Camera::new(
-            Vec3::new(2.0, 6.0, 7.0),
-            Vec3::new(0.0, 0.0, -1.0),
-            Vec3::Y,
-            45.0,
-            aspect,
-        );
-        save("image3.png", &camera, &scene);
-    }
-
-    // Image 4: four spheres of the same color, each with a different shininess
-    // (Blinn-Phong power). Low to high, left to right, so the highlight
-    {
-        let color = Color::yellow();
         let mut scene = Scene::new();
         scene.add(make_ground(ground_material()));
-        let shininess = [4.0, 16.0, 64.0, 256.0];
-        for (i, p) in shininess.iter().enumerate() {
-            let x = -4.5 + i as f32 * 3.0;
-            scene.add(make_sphere(Vec3::new(x, 1.0, -1.0), 1.0, blinn_phong(color, *p)));
-        }
-        scene.add_light(PointLight::new(Vec3::new(0.0, 7.0, 6.0), Color::white() * 0.9));
-        scene.add_light(PointLight::new(Vec3::new(-4.0, 3.0, 3.0), Color::blue()));
-        let camera = Camera::new(
-            Vec3::new(0.0, 3.0, 9.0),
-            Vec3::new(0.0, 0.8, -1.0),
-            Vec3::Y,
-            45.0,
-            aspect,
-        );
-        save("image4.png", &camera, &scene);
+        let (a, b, c) = (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 2.0, 0.0));
+        scene.add(make_triangle(a, b, c,
+            Transform::new(Vec3::ZERO, Vec3::ONE, Vec3::new(-1.3, 0.0, -1.0)),
+            lambert(Color::new(0.9, 0.3, 0.3))));
+        scene.add(make_triangle(a, b, c,
+            Transform::new(Vec3::new(0.0, 180.0, 0.0), Vec3::ONE, Vec3::new(1.3, 0.0, -1.0)),
+            lambert(Color::new(0.3, 0.5, 0.9))));
+        scene.add_light(PointLight::new(Vec3::new(2.0, 4.0, 4.0), Color::white()));
+        let camera = Camera::new(Vec3::new(0.0, 1.2, 4.0), Vec3::new(0.0, 0.8, -1.0), Vec3::Y, 45.0, aspect);
+        save("triangle_test.png", &camera, &scene);        
     }
+
 }
