@@ -26,7 +26,7 @@ impl Color {
     }
 
     pub fn yellow() -> Self {
-        Color::new(1.0, 1.0, 0.0)
+        Color::new(1.0, 1.0, 0.5)
     }
 
     pub fn green() -> Self {
