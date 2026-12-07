@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec3, Vec2};
 use crate::shape::{Shape, LocalHit};
 use crate::triangle::hit_triangle;
 
@@ -168,7 +168,7 @@ impl Shape for PolyMesh {
         let n = if n.dot(direction) > 0.0 { -n } else { n }; // face the ray
 
         let point = origin + closest_t * direction;
-        Some(LocalHit { t: closest_t, p: point, n })
+        Some(LocalHit { t: closest_t, p: point, n, uv: Vec2::ZERO })
     }
 }
 

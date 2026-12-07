@@ -9,6 +9,7 @@ mod shape;
 mod sphere;
 mod triangle;
 mod polymesh;
+mod texture;
 
 use camera::Camera;
 use film::Color;
@@ -22,6 +23,8 @@ use shape::{Object, Transform};
 use sphere::Sphere;
 use triangle::Triangle;
 use polymesh::PolyMesh;
+use texture::Texture;
+use std::sync::Arc;
 
 // A sphere of the given radius centered at `center`, with the given material.
 fn make_sphere(center: Vec3, radius: f32, material: Material) -> Object {
@@ -98,12 +101,12 @@ fn load_mesh(path: &str, material: Material) -> Object {
 
 // Lambert: specular black, so the highlight term vanishes.
 fn lambert(color: Color) -> Material {
-    Material { diffuse: color, specular: Color::black(), shininess: 1.0 }
+    Material { diffuse: color, specular: Color::black(), shininess: 1.0, texture: None }
 }
 
 // Blinn-Phong: a white specular highlight with the given shininess.
 fn blinn_phong(color: Color, shininess: f32) -> Material {
-    Material { diffuse: color, specular: Color::white(), shininess }
+    Material { diffuse: color, specular: Color::white(), shininess, texture: None }
 }
 
 // Grey, low-gloss ground shared by every image.
@@ -112,23 +115,10 @@ fn ground_material() -> Material {
         diffuse: Color::new(0.6, 0.6, 0.6),
         specular: Color::new(0.1, 0.1, 0.1),
         shininess: 8.0,
+        texture: None,
     }
 }
 
-// Four spheres on the ground. Each sphere's center is at y = radius so it
-// rests on the plane. `mats` gives the material for each of the four spheres.
-fn four_sphere_scene(lights: Vec<PointLight>, mats: [Material; 4]) -> Scene {
-    let mut scene = Scene::new();
-    scene.add(make_ground(ground_material()));
-    scene.add(make_sphere(Vec3::new(-3.0, 1.0, -1.0), 1.0, mats[0]));
-    scene.add(make_sphere(Vec3::new(-1.0, 0.7, 0.5), 0.7, mats[1]));
-    scene.add(make_sphere(Vec3::new(1.2, 1.2, -2.0), 1.2, mats[2]));
-    scene.add(make_sphere(Vec3::new(3.2, 0.5, 0.0), 0.5, mats[3]));
-    for light in lights {
-        scene.add_light(light);
-    }
-    scene
-}
 
 fn save(name: &str, camera: &Camera, scene: &Scene) {
     println!("Rendering {}...", name);
@@ -138,25 +128,40 @@ fn save(name: &str, camera: &Camera, scene: &Scene) {
     }
 }
 
+fn next_random(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    (*seed >> 8) as f32 / (1u32 << 24) as f32
+}
+
+fn add_stars(scene: &mut Scene, count: usize) {
+    // 12 x white: the 8% ambient term alone gives 0.96, so stars stay
+    // bright even in shadow or facing away from the light.
+    let star = lambert(Color::white() * 12.0);
+    let mut seed = 7;
+    for _ in 0..count {
+        let x = -50.0 + 100.0 * next_random(&mut seed);  // left..right
+        let y = -25.0 + 50.0 * next_random(&mut seed);  // bottom..top
+        let r = 0.02 + 0.05 * next_random(&mut seed);   // some stars bigger than others
+        scene.add(make_sphere(Vec3::new(x, y, -30.0), r, star.clone()));
+    }
+}
+
 fn main() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
 
     {
+        let earth_tex = Arc::new(Texture::load("assets/earth-map.jpg").unwrap_or_else(|e| panic!("{}", e)));
+        let earth = Material {
+            diffuse: Color::white(), // white, so the map's colors show as they are
+            specular: Color::new(0.2, 0.2, 0.2),
+            shininess: 32.0,
+            texture: Some(earth_tex),
+        };
         let mut scene = Scene::new();
-        scene.add(load_mesh("assets/backdrop.obj", lambert(Color::white())));
-        scene.add(load_mesh("assets/table.obj",    lambert(Color::new(0.757, 0.604, 0.420))));
-        scene.add(load_mesh("assets/vase.obj",     blinn_phong(Color::yellow(), 64.0)));
-
-        scene.add_light(PointLight::new(Vec3::new(3.0, 2.0, 2.0), Color::white()));
-        scene.add_light(PointLight::new(Vec3::new(-3.0, 2.0, 2.0), Color::yellow()));
-
-        let camera = Camera::new(Vec3::new(13.0, 7.0, 11.0), Vec3::new(0.0, 0.7, 0.0), Vec3::Y, 45.0, aspect);
-        save("renders/vase_scene_far_view.png", &camera, &scene);
-
-        let camera = Camera::new(Vec3::new(-4.6, 4.0, 0.17), Vec3::new(0.0, 0.7, 0.0), Vec3::Y, 45.0, aspect);
-        save("renders/vase_scene_top_left_view.png", &camera, &scene);
-
-        let camera = Camera::new(Vec3::new(-10.0, 0.4, 0.6), Vec3::new(0.0, 0.7, 0.0), Vec3::Y, 45.0, aspect);
-        save("renders/vase_scene_under_view.png", &camera, &scene);
+        add_stars(&mut scene, 300);
+        scene.add(make_sphere(Vec3::ZERO, 1.0, earth));
+        scene.add_light(PointLight::new(Vec3::new(3.0, 2.0, 15.0), Color::white()));
+        let camera = Camera::new(Vec3::new(2.0, 0.0, 4.0), Vec3::ZERO, Vec3::Y, 45.0, aspect);
+        save("renders/earth_test.png", &camera, &scene);
     }
 }

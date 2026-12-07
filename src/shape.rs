@@ -1,4 +1,4 @@
-use glam::{Vec3, Mat4};
+use glam::{Vec3, Vec2, Mat4};
 use crate::material::Material;
 
 // Local hit information in the shape's own coordinate system.
@@ -6,6 +6,7 @@ pub struct LocalHit {
     pub t: f32,
     pub p: Vec3,
     pub n: Vec3,
+    pub uv: Vec2
 }
 
 // Calls shape_hit on the underlying shape, then transforms the local hit information into world space.
@@ -13,6 +14,7 @@ pub struct Hit {
     pub t: f32,
     pub p: Vec3,
     pub n: Vec3,
+    pub uv: Vec2,
     pub material: Material,
 }
 
@@ -69,6 +71,6 @@ impl Object {
         // Local -> world
         let p = self.transform.matrix.transform_point3(local.p);
         let n = self.transform.inverse_matrix.transpose().transform_vector3(local.n).normalize();
-        Some(Hit { t: local.t, p, n, material: self.material })
+        Some(Hit { t: local.t, p, n, uv: local.uv, material: self.material.clone() })
     }
 }

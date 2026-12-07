@@ -1,4 +1,5 @@
-use glam::Vec3;
+use glam::{Vec2, Vec3};
+use std::f32::consts::{PI, TAU};
 use crate::shape::{Shape, LocalHit};
 
 pub struct Sphere {
@@ -39,7 +40,11 @@ impl Shape for Sphere {
         let p = origin + t * direction;
         let n = p / self.radius;
 
-        Some(LocalHit { t, p, n })
+        // NEW: spherical (u, v), L14 slide 35
+        let phi = (-n.z).atan2(n.x).rem_euclid(TAU); // angle around y; -z so it isn't mirrored
+        let theta = n.y.clamp(-1.0, 1.0).acos();     // 0 at the north pole, PI at the south
+        let uv = Vec2::new(phi / TAU, theta / PI);   // both 0..1
+
+        Some(LocalHit { t, p, n, uv })               // CHANGED: now includes uv
     }
 }
-

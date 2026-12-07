@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec3, Vec2};
 use crate::shape::{Shape, LocalHit};
 
 // In local space: the flat y = 0 plane with normal (0, 1, 0).
@@ -28,6 +28,6 @@ impl Shape for Plane {
         // Face the normal toward the ray (hitting from below flips it)
         let n = if denom > 0.0 { -Vec3::Y } else { Vec3::Y };
 
-        Some(LocalHit { t, p, n })
+        Some(LocalHit { t, p, n, uv: Vec2::ZERO })
     }
 }

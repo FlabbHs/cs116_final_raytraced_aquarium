@@ -7,7 +7,7 @@ pub const WIDTH: u32 = 1024;
 pub const HEIGHT: u32 = 768;
 
 pub fn render(camera: &Camera, scene: &Scene) -> Film {
-    let background_color = Color::new(0.05, 0.05, 0.08);
+    let background_color = Color::black();
 
     let mut film = Film::new(WIDTH, HEIGHT);
 

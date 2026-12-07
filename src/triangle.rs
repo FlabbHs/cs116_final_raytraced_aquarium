@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec3, Vec2};
 use crate::shape::{Shape, LocalHit};
 
 // A single triangle with corners a, b, c (in local space).
@@ -54,6 +54,6 @@ impl Shape for Triangle {
         let point = origin + t * direction;
         let n = (self.b - self.a).cross(self.c - self.a).normalize();
         let n = if n.dot(direction) > 0.0 { -n } else { n };
-        Some(LocalHit { t, p: point, n })
+        Some(LocalHit { t, p: point, n, uv: Vec2::ZERO }) 
     }   
 }
