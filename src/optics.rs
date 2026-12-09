@@ -19,17 +19,20 @@ pub fn refract(d: Vec3, n: Vec3, eta: f32) -> Option<Vec3> {
     Some((eta * d + (eta * cos_i - cos_t) * n).normalize())
 }
 
-// Cosine that Schlick's formula needs: the angle on the air (less dense) side.
-// Entering: angle between the incoming ray and the normal.
-// Exiting: angle between the outgoing (transmitted) ray and the normal.
-pub fn fresnel_cos(d: Vec3, t: Vec3, n_f: Vec3, entering: bool) -> f32 {
-    if entering { -d.dot(n_f) } else { -t.dot(n_f) }
+// Cosine that Schlick's formula needs: the angle on the less dense side
+// (the side with the smaller index of refraction).
+// Going into a denser material (n1 <= n2): angle between the incoming ray and the normal.
+// Going into a less dense one: angle between the transmitted ray and the normal.
+pub fn fresnel_cos(d: Vec3, t: Vec3, n_f: Vec3, into_denser: bool) -> f32 {
+    if into_denser { -d.dot(n_f) } else { -t.dot(n_f) }
 }
 
-// Schlick's approximation of the Fresnel reflectance R (fraction reflected).
-// R0 = ((ior - 1) / (ior + 1))^2 is the reflectance looking straight on.
-pub fn schlick(cos: f32, ior: f32) -> f32 {
-    let r0 = ((ior - 1.0) / (ior + 1.0)).powi(2);
+// Schlick's approximation of the Fresnel reflectance R (fraction reflected)
+// at a boundary between materials with indices n1 and n2.
+// R0 = ((n1 - n2) / (n1 + n2))^2 is the reflectance looking straight on.
+// With air on one side (n1 = 1) this is the usual ((ior - 1) / (ior + 1))^2.
+pub fn schlick(cos: f32, n1: f32, n2: f32) -> f32 {
+    let r0 = ((n1 - n2) / (n1 + n2)).powi(2);
     r0 + (1.0 - r0) * (1.0 - cos.clamp(0.0, 1.0)).powi(5)
 }
 
@@ -95,7 +98,15 @@ mod tests {
 
     #[test]
     fn schlick_limits() {
-        assert!((schlick(1.0, 1.5) - 0.04).abs() < 1e-5); // straight on: 4% for glass
-        assert!((schlick(0.0, 1.5) - 1.0).abs() < 1e-5);  // grazing: everything reflects
+        assert!((schlick(1.0, 1.0, 1.5) - 0.04).abs() < 1e-5); // straight on: 4% for glass
+        assert!((schlick(0.0, 1.0, 1.5) - 1.0).abs() < 1e-5);  // grazing: everything reflects
+    }
+
+    #[test]
+    fn glass_water_boundary_reflects_much_less_than_air_glass() {
+        // Glass and water have similar indices, so very little reflects between them
+        let air_glass = schlick(1.0, 1.0, 1.5);
+        let glass_water = schlick(1.0, 1.5, 1.33);
+        assert!(glass_water < air_glass / 10.0);
     }
 }

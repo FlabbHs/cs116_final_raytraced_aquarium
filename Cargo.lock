@@ -899,6 +899,7 @@ dependencies = [
  "glam",
  "image",
  "material",
+ "rayon",
 ]
 
 [[package]]

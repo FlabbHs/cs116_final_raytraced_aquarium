@@ -1,17 +1,29 @@
 use glam::{Vec3, Vec2};
 use crate::shape::{Shape, LocalHit};
 use crate::triangle::hit_triangle;
+use crate::bvh::{Aabb, Bvh};
 
 pub struct PolyMesh {
     pub vertices: Vec<Vec3>,        // vertex table: each position stored once
     pub normals: Vec<Vec3>,         // normal table: each normal stored once
     pub triangles: Vec<[u32; 3]>,   // per triangle: 3 indices into `vertices`
     pub tri_normals: Vec<[u32; 3]>, // per triangle: 3 indices into `normals`
+    bvh: Bvh,                       // boxes around groups of triangles, for fast hits
 }
 
 impl PolyMesh {
     pub fn new(vertices: Vec<Vec3>, normals: Vec<Vec3>, triangles: Vec<[u32; 3]>, tri_normals: Vec<[u32; 3]>) -> Self {
-        PolyMesh { vertices, normals, triangles, tri_normals }
+        // One bounding box per triangle; the BVH groups them into a tree of boxes
+        let boxes: Vec<Aabb> = triangles
+            .iter()
+            .map(|t| Aabb::from_points(&[
+                vertices[t[0] as usize],
+                vertices[t[1] as usize],
+                vertices[t[2] as usize],
+            ]))
+            .collect();
+        let bvh = Bvh::build(&boxes);
+        PolyMesh { vertices, normals, triangles, tri_normals, bvh }
     }
 
     pub fn corners(&self, triangle:usize) -> [Vec3; 3] {
@@ -147,18 +159,14 @@ impl Shape for PolyMesh {
     fn shape_hit(&self, origin: Vec3, direction: Vec3, t_min: f32, t_max: f32) -> Option<LocalHit> {
         // Nearest hit so far: which triangle, and its beta and gamma
         let mut nearest_triangle: Option<(usize, f32, f32)> = None;
-        let mut closest_t = t_max;
 
-        // Linear search: test every triangle, keep the nearest 
-        for triangle in 0..self.triangles.len() {
+        // BVH search: only triangles whose boxes the ray passes through get tested
+        let closest_t = self.bvh.closest_hit(origin, direction, t_min, t_max, |triangle, closest| {
             let [a, b, c] = self.corners(triangle);
-            if let Some((t, beta, gamma)) = hit_triangle(origin, direction, a, b, c, t_min, closest_t) {
-                closest_t = t;
-                nearest_triangle = Some((triangle, beta, gamma));
-            }
-        }
-
-        // No triangle hit -> return None
+            let (t, beta, gamma) = hit_triangle(origin, direction, a, b, c, t_min, closest)?;
+            nearest_triangle = Some((triangle, beta, gamma));
+            Some(t)
+        })?; // No triangle hit -> return None
         let (tri, beta, gamma) = nearest_triangle?;
 
         // Blend the 3 corner normals with the barycentric weights 
@@ -207,5 +215,48 @@ mod obj_tests {
         assert!(PolyMesh::from_obj(&write("t3.obj", "v 0 0 0\nf 1 2 3\n")).is_err()); // index too big
         assert!(PolyMesh::from_obj(&write("t4.obj", "v 0 0\n")).is_err());           // only 2 numbers
         assert!(PolyMesh::from_obj("no_such_file.obj").is_err());
+    }
+
+    // Old linear search: tests every triangle. Used to check the BVH gives the same answers.
+    fn linear_hit(mesh: &PolyMesh, origin: Vec3, direction: Vec3) -> Option<(f32, usize)> {
+        let mut best = None;
+        let mut closest = f32::INFINITY;
+        for tri in 0..mesh.triangles.len() {
+            let [a, b, c] = mesh.corners(tri);
+            if let Some((t, _, _)) = hit_triangle(origin, direction, a, b, c, 1e-4, closest) {
+                closest = t;
+                best = Some((t, tri));
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn bvh_matches_linear_search_on_suzanne() {
+        let mesh = PolyMesh::from_obj("assets/suzanne.obj").unwrap();
+        let mut seed: u32 = 12345;
+        let mut rand = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0 // -1..1
+        };
+        let mut hits = 0;
+        for _ in 0..2000 {
+            // Rays from points around the mesh aimed at points near it
+            let origin = Vec3::new(rand(), rand(), rand()) * 4.0;
+            let target = Vec3::new(rand(), rand(), rand());
+            let direction = (target - origin).normalize();
+
+            let expected = linear_hit(&mesh, origin, direction);
+            let got = mesh.shape_hit(origin, direction, 1e-4, f32::INFINITY);
+            match (expected, got) {
+                (None, None) => {}
+                (Some((t, _)), Some(hit)) => {
+                    assert!((t - hit.t).abs() < 1e-4, "t differs: {} vs {}", t, hit.t);
+                    hits += 1;
+                }
+                _ => panic!("BVH and linear search disagree on whether the ray hits"),
+            }
+        }
+        assert!(hits > 200, "test rays should hit the mesh often, only {} did", hits);
     }
 }

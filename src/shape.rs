@@ -18,7 +18,8 @@ pub struct Hit {
     pub material: Material,
 }
 
-pub trait Shape {
+// Send + Sync: shapes can be shared by the render threads (they're only read).
+pub trait Shape: Send + Sync {
     // Every Shape must implement the hit method.
     // Returns local hit information if the ray intersects the shape, otherwise None.
     fn shape_hit(&self, origin: Vec3, direction: Vec3, t_min: f32, t_max: f32) -> Option<LocalHit>;

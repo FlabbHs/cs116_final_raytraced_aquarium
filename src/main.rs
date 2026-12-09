@@ -12,6 +12,7 @@ mod polymesh;
 mod texture;
 mod optics;
 mod cylinder;
+mod bvh;
 
 use camera::Camera;
 use film::Color;
@@ -231,6 +232,7 @@ fn make_cylinder(base: Vec3, radius: f32, height: f32, material: Material) -> Ob
 
 // Step 5 test: a column of water (no glass wall yet) with a ball inside it
 // and colored balls behind it.
+#[allow(dead_code)]
 fn water_cylinder_test() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
     let mut scene = Scene::new();
@@ -248,8 +250,67 @@ fn water_cylinder_test() {
     save("renders/beer_lambert_water_cylinder.png", &camera, &scene);
 }
 
+// A sealed cylindrical tank standing on `base`: a solid glass cylinder with a
+// water cylinder inside it, `wall` thinner on every side. The glass left over
+// forms the side walls, the bottom, and a lid.
+fn add_tank(scene: &mut Scene, base: Vec3, radius: f32, height: f32, wall: f32) {
+    scene.add(make_cylinder(base, radius, height, glass(1.5)));
+    scene.add(make_cylinder(base + Vec3::new(0.0, wall, 0.0), radius - wall, height - 2.0 * wall, water()));
+}
+
+// Glass wall test: the water column from before, now inside a glass tank.
+#[allow(dead_code)]
+fn glass_tank_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    add_tank(&mut scene, Vec3::ZERO, 1.2, 3.0, 0.08);
+    scene.add(make_sphere(Vec3::new(0.0, 1.0, 0.0), 0.4, blinn_phong(Color::yellow(), 32.0)));
+
+    scene.add(make_sphere(Vec3::new(-1.6, 0.5, -3.0), 0.5, blinn_phong(Color::red(), 32.0)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.5, -3.5), 0.5, blinn_phong(Color::green(), 32.0)));
+    scene.add(make_sphere(Vec3::new(1.6, 0.5, -3.0), 0.5, blinn_phong(Color::blue(), 32.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(0.0, 2.5, 7.0), Vec3::new(0.0, 1.3, 0.0), Vec3::Y, 45.0, aspect);
+    save("renders/glass_tank.png", &camera, &scene);
+}
+
+// Loads an .obj file and places it with the given transform.
+fn load_mesh_at(path: &str, transform: Transform, material: Material) -> Object {
+    let mesh = PolyMesh::from_obj(path).unwrap_or_else(|e| panic!("{}", e));
+    Object::new(Box::new(mesh), transform, material)
+}
+
+// Speed benchmark: a mesh (Suzanne, ~1900 triangles) inside the glass tank,
+// a stand-in for a fish. Every ray that reaches her has been through
+// several refractions first, so this is the expensive case.
+fn mesh_tank_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    add_tank(&mut scene, Vec3::ZERO, 1.2, 3.0, 0.08);
+    scene.add(load_mesh_at(
+        "assets/suzanne_smooth.obj",
+        Transform::new(Vec3::ZERO, Vec3::splat(0.5), Vec3::new(0.0, 1.3, 0.0)),
+        blinn_phong(Color::new(1.0, 0.55, 0.1), 32.0),
+    ));
+
+    scene.add(make_sphere(Vec3::new(-1.6, 0.5, -3.0), 0.5, blinn_phong(Color::red(), 32.0)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.5, -3.5), 0.5, blinn_phong(Color::green(), 32.0)));
+    scene.add(make_sphere(Vec3::new(1.6, 0.5, -3.0), 0.5, blinn_phong(Color::blue(), 32.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(0.0, 2.5, 7.0), Vec3::new(0.0, 1.3, 0.0), Vec3::Y, 45.0, aspect);
+    save("renders/mesh_tank.png", &camera, &scene);
+}
+
 fn main() {
-    water_cylinder_test();
+    mesh_tank_test();
+    // glass_tank_test();
+    // water_cylinder_test();
     // glass_sphere_test();
     // refraction_test();
     // earth_test(); // Stage 4 render
