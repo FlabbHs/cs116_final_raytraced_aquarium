@@ -17,6 +17,12 @@ pub struct Material {
     pub specular: Color,  // k_s: strength of the highlight (black = pure Lambert)
     pub shininess: f32,   // p: Phong power; higher = tighter, sharper highlight
     pub texture: Option<Arc<Texture>>,
+    pub mirror: f32,       // k_m: how much of a perfect reflection is added (0 = none)
+    pub transparency: f32, // k_t: how much light passes through like glass (0 = opaque)
+    pub ior: f32,          // index of refraction: air 1.0, water 1.33, glass 1.5
+    // Beer-Lambert sigma: how much red, green and blue light is absorbed per unit
+    // of distance traveled INSIDE this material. Black = perfectly clear.
+    pub absorption: Color,
 }
 
 // Blinn-Phong shading of the point described by the hit structure.
@@ -47,8 +53,9 @@ pub fn shade_pixel(hit: &Hit, view_dir: Vec3, scene: &Scene) -> Color {
 
         // Start the ray slightly off the surface and stop at the light
         let shadow_origin = hit.p + n * SHADOW_BIAS;
-        if scene.is_occluded(shadow_origin, l, dist) {
-            continue;
+        let transmission = scene.light_transmission(shadow_origin, l, dist);
+        if transmission.r <= 0.0 && transmission.g <= 0.0 && transmission.b <= 0.0 {
+            continue; // fully blocked by something opaque
         }
 
         let h = (l + v).normalize();
@@ -57,7 +64,8 @@ pub fn shade_pixel(hit: &Hit, view_dir: Vec3, scene: &Scene) -> Color {
         let diffuse = kd * n_dot_l;
         let specular = mat.specular * n_dot_h.powf(mat.shininess);
 
-        color = color + light.intensity * (diffuse + specular);
+        // Light through glass/water arrives dimmed by the transmission
+        color = color + light.intensity * (diffuse + specular) * transmission;
     }
 
     color

@@ -10,6 +10,8 @@ mod sphere;
 mod triangle;
 mod polymesh;
 mod texture;
+mod optics;
+mod cylinder;
 
 use camera::Camera;
 use film::Color;
@@ -24,6 +26,7 @@ use sphere::Sphere;
 use triangle::Triangle;
 use polymesh::PolyMesh;
 use texture::Texture;
+use cylinder::Cylinder;
 use std::sync::Arc;
 
 // A sphere of the given radius centered at `center`, with the given material.
@@ -101,12 +104,12 @@ fn load_mesh(path: &str, material: Material) -> Object {
 
 // Lambert: specular black, so the highlight term vanishes.
 fn lambert(color: Color) -> Material {
-    Material { diffuse: color, specular: Color::black(), shininess: 1.0, texture: None }
+    Material { diffuse: color, specular: Color::black(), shininess: 1.0, texture: None, mirror: 0.0, transparency: 0.0, ior: 1.0, absorption: Color::black() }
 }
 
 // Blinn-Phong: a white specular highlight with the given shininess.
 fn blinn_phong(color: Color, shininess: f32) -> Material {
-    Material { diffuse: color, specular: Color::white(), shininess, texture: None }
+    Material { diffuse: color, specular: Color::white(), shininess, texture: None, mirror: 0.0, transparency: 0.0, ior: 1.0, absorption: Color::black() }
 }
 
 // Grey, low-gloss ground shared by every image.
@@ -116,6 +119,10 @@ fn ground_material() -> Material {
         specular: Color::new(0.1, 0.1, 0.1),
         shininess: 8.0,
         texture: None,
+        mirror: 0.0,
+        transparency: 0.0,
+        ior: 1.0,
+        absorption: Color::black(),
     }
 }
 
@@ -146,7 +153,110 @@ fn add_stars(scene: &mut Scene, count: usize) {
     }
 }
 
+// Clear glass: almost no diffuse color of its own, a sharp highlight, and k_t = 1.
+fn glass(ior: f32) -> Material {
+    Material {
+        diffuse: Color::black(),
+        specular: Color::white(),
+        shininess: 200.0,
+        texture: None,
+        mirror: 0.0,
+        transparency: 1.0,
+        ior,
+        absorption: Color::black(),
+    }
+}
+
+// Water: refracts like water and absorbs red fastest, then green, then blue,
+// so the more water light passes through, the more blue-green it turns.
+fn water() -> Material {
+    Material { absorption: Color::new(0.45, 0.09, 0.05), ..glass(1.33) }
+}
+
+// A perfect-ish mirror: dark base color plus k_m of the reflected color.
+fn mirror(km: f32) -> Material {
+    Material { mirror: km, ..blinn_phong(Color::new(0.05, 0.05, 0.05), 100.0) }
+}
+
+// Steps 1-3 test: a glass sphere and a water sphere in front of colored
+// spheres, plus a mirror sphere, so reflection and refraction are both visible.
+#[allow(dead_code)]
+fn refraction_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    scene.add(make_sphere(Vec3::new(-1.1, 1.0, 0.0), 1.0, glass(1.5)));
+    scene.add(make_sphere(Vec3::new(1.1, 1.0, 0.0), 1.0, glass(1.33)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.8, -3.0), 0.8, mirror(0.9)));
+
+    // Colored balls behind the glass to show the bending
+    scene.add(make_sphere(Vec3::new(-2.2, 0.5, -2.5), 0.5, blinn_phong(Color::red(), 32.0)));
+    scene.add(make_sphere(Vec3::new(-1.0, 0.5, -4.0), 0.5, blinn_phong(Color::yellow(), 32.0)));
+    scene.add(make_sphere(Vec3::new(1.4, 0.5, -2.2), 0.5, blinn_phong(Color::green(), 32.0)));
+    scene.add(make_sphere(Vec3::new(2.6, 0.5, -3.5), 0.5, blinn_phong(Color::blue(), 32.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(0.0, 2.0, 6.0), Vec3::new(0.0, 0.8, -1.0), Vec3::Y, 45.0, aspect);
+    save("renders/refraction_test.png", &camera, &scene);
+}
+
+// A single glass sphere on the ground, with three colored balls behind it
+// so you can see the glass bend (and flip) what's behind it.
+#[allow(dead_code)]
+fn glass_sphere_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    scene.add(make_sphere(Vec3::new(0.0, 1.0, 0.0), 1.0, glass(1.5)));
+
+    scene.add(make_sphere(Vec3::new(-1.2, 0.5, -3.0), 0.5, blinn_phong(Color::red(), 10.0)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.5, -3.5), 0.5, blinn_phong(Color::green(), 10.0)));
+    scene.add(make_sphere(Vec3::new(1.2, 0.5, -3.0), 0.5, blinn_phong(Color::blue(), 10.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(0.0, 1.5, 5.0), Vec3::new(0.0, 0.9, 0.0), Vec3::Y, 45.0, aspect);
+    save("renders/glass_sphere.png", &camera, &scene);
+}
+
+// A closed cylinder standing on its bottom cap at `base`.
+fn make_cylinder(base: Vec3, radius: f32, height: f32, material: Material) -> Object {
+    Object::new(
+        Box::new(Cylinder::new(radius, height)),
+        Transform::new(Vec3::ZERO, Vec3::ONE, base),
+        material,
+    )
+}
+
+// Step 5 test: a column of water (no glass wall yet) with a ball inside it
+// and colored balls behind it.
+fn water_cylinder_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    scene.add(make_cylinder(Vec3::ZERO, 1.2, 3.0, water()));
+    scene.add(make_sphere(Vec3::new(0.0, 1.0, 0.0), 0.4, blinn_phong(Color::yellow(), 32.0)));
+
+    scene.add(make_sphere(Vec3::new(-1.6, 0.5, -3.0), 0.5, blinn_phong(Color::red(), 32.0)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.5, -3.5), 0.5, blinn_phong(Color::green(), 32.0)));
+    scene.add(make_sphere(Vec3::new(1.6, 0.5, -3.0), 0.5, blinn_phong(Color::blue(), 32.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(0.0, 2.5, 7.0), Vec3::new(0.0, 1.3, 0.0), Vec3::Y, 45.0, aspect);
+    save("renders/beer_lambert_water_cylinder.png", &camera, &scene);
+}
+
 fn main() {
+    water_cylinder_test();
+    // glass_sphere_test();
+    // refraction_test();
+    // earth_test(); // Stage 4 render
+}
+
+#[allow(dead_code)]
+fn earth_test() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
 
     {
@@ -156,6 +266,10 @@ fn main() {
             specular: Color::new(0.2, 0.2, 0.2),
             shininess: 32.0,
             texture: Some(earth_tex),
+            mirror: 0.0,
+            transparency: 0.0,
+            ior: 1.0,
+            absorption: Color::black(),
         };
         let mut scene = Scene::new();
         add_stars(&mut scene, 300);
