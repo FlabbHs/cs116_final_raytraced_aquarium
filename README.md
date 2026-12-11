@@ -14,6 +14,9 @@ The scene uses **textured meshes** exported from Blender, rendered with a **BVH*
 
 ![Hero image: the aquarium](renders/aquarium.png)
 
+**Video (5 min, narrated):** [CS116_Final_Demo.mp4](CS116_Final_Demo.mp4)
+**Poster:** [FinalProjectPoster.pdf](FinalProjectPoster.pdf)
+
 ---
 
 ## Build and run
@@ -164,11 +167,14 @@ with a fixed-size stack cut this render from 122 s to 57 s.
 
 ## Assets and credits
 
-| Asset                                                 | Creator                                                            | Files                                                                                                             |
-| ----------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Neon tetra model and texture                          | [AeroPlankton3D on Sketchfab](https://sketchfab.com/AeroPlankton3D) | `assets/Aquarium/fish_model/`, exported as `assets/tetra.obj`                                                 |
-| Aquarium tank model (dirt, root, plants) and textures | [lennartburgold on Sketchfab](https://sketchfab.com/lennartburgold) | `assets/Aquarium/aquarium_tank/`, exported as `assets/dirt.obj`, `root.obj`, `plant1.obj`, `plant2.obj` |
-| Suzanne (test scenes)                                 | Blender Foundation                                                 | `assets/suzanne*.obj`                                                                                           |
+| Asset | Creator | License | Files |
+| --- | --- | --- | --- |
+| Neon tetra model and texture | [AeroPlankton3D on Sketchfab](https://sketchfab.com/AeroPlankton3D) | [CC Attribution (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) | `assets/Aquarium/fish_model/`, exported as `assets/tetra.obj` |
+| Aquarium tank model (dirt, root, plants) and textures | [lennartburgold on Sketchfab](https://sketchfab.com/lennartburgold) | [CC Attribution (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) | `assets/Aquarium/aquarium_tank/`, exported as `assets/dirt.obj`, `root.obj`, `plant1.obj`, `plant2.obj` |
+| Suzanne (test scenes) | Blender Foundation | Free to use (Blender built-in mesh) | `assets/suzanne*.obj` |
+
+Changes made to the CC BY models: re-posed and scaled the tetra, removed the tank asset's
+glass and water, and exported the parts to OBJ (details below).
 
 I imported the models into Blender (`assets/Aquarium/aquarium_scene.blend`), posed and
 scaled the tetra, deleted the asset's own glass and water (the tank is built from the ray
