@@ -282,9 +282,14 @@ fn make_cuboid(base: Vec3, size: Vec3, material: Material) -> Object {
 // box inside it, `wall` thinner on every side. Same idea as add_tank: the glass
 // left over forms the four walls, the bottom, and a lid.
 fn add_box_tank(scene: &mut Scene, base: Vec3, size: Vec3, wall: f32) {
+    add_box_tank_with(scene, base, size, wall, glass(1.5), water());
+}
+
+// add_box_tank with chosen glass and water materials (used for the no-refraction comparison).
+fn add_box_tank_with(scene: &mut Scene, base: Vec3, size: Vec3, wall: f32, glass_mat: Material, water_mat: Material) {
     let base = base + Vec3::new(0.0, SIT_GAP, 0.0);
-    scene.add(make_cuboid(base, size, glass(1.5)));
-    scene.add(make_cuboid(base + Vec3::new(0.0, wall, 0.0), size - Vec3::splat(2.0 * wall), water()));
+    scene.add(make_cuboid(base, size, glass_mat));
+    scene.add(make_cuboid(base + Vec3::new(0.0, wall, 0.0), size - Vec3::splat(2.0 * wall), water_mat));
 }
 
 // Box tank test: Suzanne in a rectangular tank, viewed a little from the side
@@ -377,7 +382,10 @@ fn textured(path: &str, specular: f32, shininess: f32) -> Material {
 // with each other. tank_ref.obj (not rendered) gave the tank's exact corners:
 // x -1..1, y -1..1, z -2.349..2.349 -- 2 wide, 2 tall, 4.698 long along z.
 // Everything is lifted by 1 so the tank's bottom sits on the floor at y = 0.
-fn build_aquarium() -> Scene {
+// refract = false gives the glass and water an index of refraction of 1.0 (the same
+// as air): rays pass straight through without bending or reflecting, but the water
+// still absorbs (tints). Used for the refraction before/after comparison.
+fn build_aquarium(refract: bool) -> Scene {
     let mut scene = Scene::new();
     scene.add(make_ground(ground_material()));
 
@@ -385,7 +393,13 @@ fn build_aquarium() -> Scene {
     let placed = || Transform::new(Vec3::ZERO, Vec3::ONE, lift);
 
     // Glass + water box matching tank_ref.obj (add_box_tank adds SIT_GAP itself)
-    add_box_tank(&mut scene, Vec3::ZERO, Vec3::new(2.0, 2.0, 4.698), 0.02);
+    let tank_size = Vec3::new(2.0, 2.0, 4.698);
+    if refract {
+        add_box_tank(&mut scene, Vec3::ZERO, tank_size, 0.02);
+    } else {
+        let flat_water = Material { ior: 1.0, ..water() };
+        add_box_tank_with(&mut scene, Vec3::ZERO, tank_size, 0.02, glass(1.0), flat_water);
+    }
 
     let tex = "assets/Aquarium/aquarium_tank/textures";
     scene.add(load_mesh_at("assets/dirt.obj", placed(), textured(&format!("{tex}/Dirt_Base_Color.png"), 0.05, 8.0)));
@@ -421,7 +435,7 @@ const HERO_TARGET: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 
 fn aquarium_scene() {
     let aspect = HERO_WIDTH as f32 / HERO_HEIGHT as f32;
-    let scene = build_aquarium();
+    let scene = build_aquarium(true);
 
     // Looking at the long side of the tank (from +x)
     let camera = Camera::new(HERO_EYE, HERO_TARGET, Vec3::Y, 45.0, aspect);
@@ -430,7 +444,7 @@ fn aquarium_scene() {
 
 // Opens the interactive viewer window on the aquarium, starting at the hero camera.
 fn view_aquarium() {
-    let scene = build_aquarium();
+    let scene = build_aquarium(true);
     let start = viewer::Orbit::looking_from(HERO_EYE, HERO_TARGET);
     let conf = macroquad::window::Conf {
         window_title: String::from("Ray traced aquarium"),
@@ -441,11 +455,24 @@ fn view_aquarium() {
     macroquad::Window::from_config(conf, viewer::run(scene, start));
 }
 
+// Before/after for refraction: the hero image with glass and water at IOR 1.0.
+fn aquarium_no_refraction() {
+    let aspect = HERO_WIDTH as f32 / HERO_HEIGHT as f32;
+    let scene = build_aquarium(false);
+    let camera = Camera::new(HERO_EYE, HERO_TARGET, Vec3::Y, 45.0, aspect);
+    save_at("renders/aquarium_norefract.png", &camera, &scene, HERO_WIDTH, HERO_HEIGHT, SAMPLES);
+}
+
 fn main() {
-    // cargo run --release -- --view   opens the interactive viewer
-    // cargo run --release             renders the still images
+    // cargo run --release -- --view        opens the interactive viewer
+    // cargo run --release -- --norefract   renders the no-refraction comparison
+    // cargo run --release                  renders the still images
     if std::env::args().any(|a| a == "--view") {
         view_aquarium();
+        return;
+    }
+    if std::env::args().any(|a| a == "--norefract") {
+        aquarium_no_refraction();
         return;
     }
     aquarium_scene();
