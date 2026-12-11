@@ -107,7 +107,7 @@ pub fn trace(origin: Vec3, dir: Vec3, depth: u32, media: &[Medium], scene: &Scen
 // Small, fast random numbers for jittering samples. Each pixel gets its own
 // seed (from its x, y), so every render of a scene comes out identical and
 // threads never share random state.
-fn pixel_seed(x: u32, y: u32) -> u32 {
+pub fn pixel_seed(x: u32, y: u32) -> u32 {
     // Integer hash: mixes the bits so neighboring pixels get unrelated seeds
     let mut h = x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663);
     h ^= h >> 16;
@@ -118,7 +118,7 @@ fn pixel_seed(x: u32, y: u32) -> u32 {
 }
 
 // Next random number in [0, 1) (a linear congruential generator).
-fn next_random(seed: &mut u32) -> f32 {
+pub fn next_random(seed: &mut u32) -> f32 {
     *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
     (*seed >> 8) as f32 / (1u32 << 24) as f32
 }

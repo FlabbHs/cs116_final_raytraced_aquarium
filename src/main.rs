@@ -14,6 +14,7 @@ mod optics;
 mod cylinder;
 mod bvh;
 mod cuboid;
+mod viewer;
 
 use camera::Camera;
 use film::Color;
@@ -413,16 +414,40 @@ fn build_aquarium() -> Scene {
     scene
 }
 
+// The hero camera: where it is and what it looks at. The interactive viewer
+// starts here too (press C in the viewer to print a new pair to paste here).
+const HERO_EYE: Vec3 = Vec3::new(4.5, 1.5, 1.2);
+const HERO_TARGET: Vec3 = Vec3::new(0.0, 1.0, 0.0);
+
 fn aquarium_scene() {
     let aspect = HERO_WIDTH as f32 / HERO_HEIGHT as f32;
     let scene = build_aquarium();
 
     // Looking at the long side of the tank (from +x)
-    let camera = Camera::new(Vec3::new(4.5, 1.5, 1.2), Vec3::new(0.0, 1.0, 0.0), Vec3::Y, 45.0, aspect);
+    let camera = Camera::new(HERO_EYE, HERO_TARGET, Vec3::Y, 45.0, aspect);
     save_at("renders/aquarium.png", &camera, &scene, HERO_WIDTH, HERO_HEIGHT, SAMPLES);
 }
 
+// Opens the interactive viewer window on the aquarium, starting at the hero camera.
+fn view_aquarium() {
+    let scene = build_aquarium();
+    let start = viewer::Orbit::looking_from(HERO_EYE, HERO_TARGET);
+    let conf = macroquad::window::Conf {
+        window_title: String::from("Ray traced aquarium"),
+        window_width: viewer::VIEW_WIDTH as i32,
+        window_height: viewer::VIEW_HEIGHT as i32,
+        ..Default::default()
+    };
+    macroquad::Window::from_config(conf, viewer::run(scene, start));
+}
+
 fn main() {
+    // cargo run --release -- --view   opens the interactive viewer
+    // cargo run --release             renders the still images
+    if std::env::args().any(|a| a == "--view") {
+        view_aquarium();
+        return;
+    }
     aquarium_scene();
     // box_tank_test();
     // mesh_tank_test();

@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 glam = "0.34.1"
 image = "0.25.10"
+macroquad = "0.4"
 rayon = "1.12.0"
