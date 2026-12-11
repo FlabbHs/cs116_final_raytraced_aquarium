@@ -13,6 +13,7 @@ mod texture;
 mod optics;
 mod cylinder;
 mod bvh;
+mod cuboid;
 
 use camera::Camera;
 use film::Color;
@@ -24,10 +25,10 @@ use render::{render, WIDTH, HEIGHT};
 use scene::Scene;
 use shape::{Object, Transform};
 use sphere::Sphere;
-use triangle::Triangle;
 use polymesh::PolyMesh;
 use texture::Texture;
 use cylinder::Cylinder;
+use cuboid::Cuboid;
 use std::sync::Arc;
 
 // A sphere of the given radius centered at `center`, with the given material.
@@ -39,65 +40,10 @@ fn make_sphere(center: Vec3, radius: f32, material: Material) -> Object {
     )
 }
 
-// A single triangle with corners a, b, c, placed with the given transform.
-fn make_triangle(a: Vec3, b: Vec3, c: Vec3, transform: Transform, material: Material) -> Object {
-    Object::new(Box::new(Triangle::new(a, b, c)), transform, material)
-}
-
-// Square pyramid
-fn make_pyramid(smooth: bool, transform: Transform, material: Material) -> Object {
-    let vertices = vec![
-        Vec3::new(-1.0, 0.0,  1.0), // 0
-        Vec3::new( 1.0, 0.0,  1.0), // 1
-        Vec3::new( 1.0, 0.0, -1.0), // 2
-        Vec3::new(-1.0, 0.0, -1.0), // 3
-        Vec3::new( 0.0, 1.5,  0.0), // 4 apex
-    ];
-    // One normal per flat face: (b - a) x (c - a) for a triangle of that face
-    let normals = vec![
-        Vec3::new( 0.0, -1.0,  0.0).normalize(), // 0 base
-        Vec3::new( 0.0,  2.0,  3.0).normalize(), // 1 front
-        Vec3::new( 3.0,  2.0,  0.0).normalize(), // 2 right
-        Vec3::new( 0.0,  2.0, -3.0).normalize(), // 3 back
-        Vec3::new(-3.0,  2.0,  0.0).normalize(), // 4 left
-    ];
-    let triangles = vec![
-        [0, 3, 2], [0, 2, 1], // base
-        [0, 1, 4],            // front
-        [1, 2, 4],            // right
-        [2, 3, 4],            // back
-        [3, 0, 4],            // left
-    ];
-    // Every corner of a triangle uses its face's normal
-    let tri_normals = vec![
-        [0, 0, 0], [0, 0, 0],
-        [1, 1, 1],
-        [2, 2, 2],
-        [3, 3, 3],
-        [4, 4, 4],
-    ];
-
-    let mut mesh = PolyMesh::new(vertices, normals, triangles, tri_normals);
-    if smooth {
-        mesh.compute_vertex_normals();
-    }
-    Object::new(Box::new(mesh), transform, material)
-}
-
 // The ground: the y = 0 plane, with no rotation or translation.
 fn make_ground(material: Material) -> Object {
     Object::new(
         Box::new(Plane::new()),
-        Transform::new(Vec3::ZERO, Vec3::ONE, Vec3::ZERO),
-        material,
-    )
-}
-
-// Loads an .obj file as an object.
-fn load_mesh(path: &str, material: Material) -> Object {
-    let mesh = PolyMesh::from_obj(path).unwrap_or_else(|e| panic!("{}", e));
-    Object::new(
-        Box::new(mesh),
         Transform::new(Vec3::ZERO, Vec3::ONE, Vec3::ZERO),
         material,
     )
@@ -128,9 +74,26 @@ fn ground_material() -> Material {
 }
 
 
+// Anti-aliasing: SAMPLES x SAMPLES jittered rays per pixel (4 -> 16 samples).
+const SAMPLES: u32 = 4;
+
 fn save(name: &str, camera: &Camera, scene: &Scene) {
+    save_with_samples(name, camera, scene, SAMPLES);
+}
+
+// Same as save, with a chosen number of samples per side (1 = no anti-aliasing).
+fn save_with_samples(name: &str, camera: &Camera, scene: &Scene, samples_per_side: u32) {
+    save_at(name, camera, scene, WIDTH, HEIGHT, samples_per_side);
+}
+
+// Final images (the aquarium): 1920 x 1080, 16:9 like the 1080p video.
+const HERO_WIDTH: u32 = 1920;
+const HERO_HEIGHT: u32 = 1080;
+
+// Renders at any size. The camera's aspect must be width / height.
+fn save_at(name: &str, camera: &Camera, scene: &Scene, width: u32, height: u32, samples_per_side: u32) {
     println!("Rendering {}...", name);
-    let film = render(camera, scene);
+    let film = render(camera, scene, width, height, samples_per_side);
     if let Err(e) = film.save(name) {
         eprintln!("failed to save {}: {}", name, e);
     }
@@ -139,19 +102,6 @@ fn save(name: &str, camera: &Camera, scene: &Scene) {
 fn next_random(seed: &mut u32) -> f32 {
     *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
     (*seed >> 8) as f32 / (1u32 << 24) as f32
-}
-
-fn add_stars(scene: &mut Scene, count: usize) {
-    // 12 x white: the 8% ambient term alone gives 0.96, so stars stay
-    // bright even in shadow or facing away from the light.
-    let star = lambert(Color::white() * 12.0);
-    let mut seed = 7;
-    for _ in 0..count {
-        let x = -50.0 + 100.0 * next_random(&mut seed);  // left..right
-        let y = -25.0 + 50.0 * next_random(&mut seed);  // bottom..top
-        let r = 0.02 + 0.05 * next_random(&mut seed);   // some stars bigger than others
-        scene.add(make_sphere(Vec3::new(x, y, -30.0), r, star.clone()));
-    }
 }
 
 // Clear glass: almost no diffuse color of its own, a sharp highlight, and k_t = 1.
@@ -250,10 +200,17 @@ fn water_cylinder_test() {
     save("renders/beer_lambert_water_cylinder.png", &camera, &scene);
 }
 
+// Tanks float this far above the surface they stand on. If the glass bottom and
+// the floor were at exactly the same height, a ray would hit both at the same t
+// and rounding would pick one or the other pixel by pixel ("z-fighting"), which
+// showed up as noise in the tank's bottom. 
+const SIT_GAP: f32 = 0.002;
+
 // A sealed cylindrical tank standing on `base`: a solid glass cylinder with a
 // water cylinder inside it, `wall` thinner on every side. The glass left over
 // forms the side walls, the bottom, and a lid.
 fn add_tank(scene: &mut Scene, base: Vec3, radius: f32, height: f32, wall: f32) {
+    let base = base + Vec3::new(0.0, SIT_GAP, 0.0);
     scene.add(make_cylinder(base, radius, height, glass(1.5)));
     scene.add(make_cylinder(base + Vec3::new(0.0, wall, 0.0), radius - wall, height - 2.0 * wall, water()));
 }
@@ -286,6 +243,7 @@ fn load_mesh_at(path: &str, transform: Transform, material: Material) -> Object 
 // Speed benchmark: a mesh (Suzanne, ~1900 triangles) inside the glass tank,
 // a stand-in for a fish. Every ray that reaches her has been through
 // several refractions first, so this is the expensive case.
+#[allow(dead_code)]
 fn mesh_tank_test() {
     let aspect = WIDTH as f32 / HEIGHT as f32;
     let mut scene = Scene::new();
@@ -304,39 +262,172 @@ fn mesh_tank_test() {
 
     scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
     let camera = Camera::new(Vec3::new(0.0, 2.5, 7.0), Vec3::new(0.0, 1.3, 0.0), Vec3::Y, 45.0, aspect);
+    // Anti-aliasing before/after: 1 ray per pixel vs 16 jittered rays per pixel
+    save_with_samples("renders/mesh_tank_no_aa.png", &camera, &scene, 1);
     save("renders/mesh_tank.png", &camera, &scene);
 }
 
+// A closed box standing on its bottom face at `base` (the center of the bottom),
+// `size` = (width along x, height along y, depth along z).
+fn make_cuboid(base: Vec3, size: Vec3, material: Material) -> Object {
+    Object::new(
+        Box::new(Cuboid::new(size.x, size.y, size.z)),
+        Transform::new(Vec3::ZERO, Vec3::ONE, base),
+        material,
+    )
+}
+
+// A sealed rectangular tank standing on `base`: a solid glass box with a water
+// box inside it, `wall` thinner on every side. Same idea as add_tank: the glass
+// left over forms the four walls, the bottom, and a lid.
+fn add_box_tank(scene: &mut Scene, base: Vec3, size: Vec3, wall: f32) {
+    let base = base + Vec3::new(0.0, SIT_GAP, 0.0);
+    scene.add(make_cuboid(base, size, glass(1.5)));
+    scene.add(make_cuboid(base + Vec3::new(0.0, wall, 0.0), size - Vec3::splat(2.0 * wall), water()));
+}
+
+// Box tank test: Suzanne in a rectangular tank, viewed a little from the side
+// so the front and side walls both show.
+#[allow(dead_code)]
+fn box_tank_test() {
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    add_box_tank(&mut scene, Vec3::ZERO, Vec3::new(3.2, 2.2, 1.8), 0.06);
+    scene.add(load_mesh_at(
+        "assets/suzanne_smooth.obj",
+        Transform::new(Vec3::ZERO, Vec3::splat(0.5), Vec3::new(0.0, 1.1, 0.0)),
+        blinn_phong(Color::new(1.0, 0.55, 0.1), 32.0),
+    ));
+
+    scene.add(make_sphere(Vec3::new(-1.6, 0.5, -3.0), 0.5, blinn_phong(Color::red(), 32.0)));
+    scene.add(make_sphere(Vec3::new(0.0, 0.5, -3.5), 0.5, blinn_phong(Color::green(), 32.0)));
+    scene.add(make_sphere(Vec3::new(1.6, 0.5, -3.0), 0.5, blinn_phong(Color::blue(), 32.0)));
+
+    scene.add_light(PointLight::new(Vec3::new(4.0, 6.0, 5.0), Color::white()));
+    let camera = Camera::new(Vec3::new(2.5, 2.5, 6.5), Vec3::new(0.0, 1.0, 0.0), Vec3::Y, 45.0, aspect);
+    save("renders/box_tank.png", &camera, &scene);
+}
+
+// A school of fish: `count` copies of one mesh scattered in an ellipsoid around
+// `center` (half-widths `spread`), all swimming roughly toward `heading` degrees
+// (rotation around y), each with a slightly different angle and size.
+// The mesh is loaded once and shared (instancing). Fish are kept at least
+// `min_gap` apart so they don't overlap; change `seed` for a different layout.
+fn add_school(
+    scene: &mut Scene,
+    path: &str,
+    material: Material,
+    count: usize,
+    center: Vec3,
+    spread: Vec3,
+    heading: f32,
+    min_gap: f32,
+    seed: u32,
+) {
+    let mesh = Arc::new(PolyMesh::from_obj(path).unwrap_or_else(|e| panic!("{}", e)));
+    let mut seed = seed;
+    let mut rand = |lo: f32, hi: f32| lo + (hi - lo) * next_random(&mut seed);
+
+    let mut placed: Vec<Vec3> = Vec::new();
+    let mut attempts = 0;
+    while placed.len() < count && attempts < count * 200 {
+        attempts += 1;
+
+        // Random point inside the ellipsoid (try again if it lands outside)
+        let r = Vec3::new(rand(-1.0, 1.0), rand(-1.0, 1.0), rand(-1.0, 1.0));
+        if r.length_squared() > 1.0 {
+            continue;
+        }
+        let position = center + r * spread;
+        if placed.iter().any(|&q| q.distance(position) < min_gap) {
+            continue; // too close to a fish already placed
+        }
+        placed.push(position);
+
+        let rotate = Vec3::new(
+            rand(-8.0, 8.0),                    // nose a little up or down
+            heading + rand(-20.0, 20.0),        // mostly the same direction as the school
+            rand(-5.0, 5.0),                    // slight roll
+        );
+        let scale = Vec3::splat(rand(0.85, 1.15)); // some fish a bit bigger than others
+        scene.add(Object::new(Box::new(mesh.clone()), Transform::new(rotate, scale, position), material.clone()));
+    }
+    if placed.len() < count {
+        eprintln!("add_school: only fit {} of {} fish; try a bigger spread or smaller min_gap", placed.len(), count);
+    }
+}
+
+// A material that takes its color from an image texture (the model's base color map).
+fn textured(path: &str, specular: f32, shininess: f32) -> Material {
+    let tex = Arc::new(Texture::load(path).unwrap_or_else(|e| panic!("{}", e)));
+    Material {
+        diffuse: Color::white(), // white, so the texture's colors show as they are
+        specular: Color::new(specular, specular, specular),
+        shininess,
+        texture: Some(tex),
+        ..lambert(Color::white())
+    }
+}
+
+// The aquarium: models exported from assets/Aquarium/aquarium_scene.blend.
+// Every .obj was exported from the same Blender scene, so they already line up
+// with each other. tank_ref.obj (not rendered) gave the tank's exact corners:
+// x -1..1, y -1..1, z -2.349..2.349 -- 2 wide, 2 tall, 4.698 long along z.
+// Everything is lifted by 1 so the tank's bottom sits on the floor at y = 0.
+fn build_aquarium() -> Scene {
+    let mut scene = Scene::new();
+    scene.add(make_ground(ground_material()));
+
+    let lift = Vec3::new(0.0, 1.0 + SIT_GAP, 0.0);
+    let placed = || Transform::new(Vec3::ZERO, Vec3::ONE, lift);
+
+    // Glass + water box matching tank_ref.obj (add_box_tank adds SIT_GAP itself)
+    add_box_tank(&mut scene, Vec3::ZERO, Vec3::new(2.0, 2.0, 4.698), 0.02);
+
+    let tex = "assets/Aquarium/aquarium_tank/textures";
+    scene.add(load_mesh_at("assets/dirt.obj", placed(), textured(&format!("{tex}/Dirt_Base_Color.png"), 0.05, 8.0)));
+    scene.add(load_mesh_at("assets/root.obj", placed(), textured(&format!("{tex}/Root_Base_Color.png"), 0.1, 16.0)));
+    scene.add(load_mesh_at("assets/plant1.obj", placed(), textured(&format!("{tex}/None_Base_Color.png"), 0.2, 32.0)));
+    scene.add(load_mesh_at("assets/plant2.obj", placed(), textured(&format!("{tex}/None_Base_Color.png"), 0.2, 32.0)));
+    // A school of neon tetras in the open water above the dirt, swimming along
+    // the tank's length (the model points along z, so heading 0 = along the tank)
+    let tetra = textured("assets/Aquarium/fish_model/tetra neon 2.png", 0.6, 64.0);
+    add_school(
+        &mut scene,
+        "assets/tetra.obj",
+        tetra,
+        10,                          // how many fish
+        Vec3::new(0.2, 1.25, 0.0),   // center of the school (world space)
+        Vec3::new(0.55, 0.35, 1.6),  // half-size of the school: x (front-back), y (up-down), z (along tank)
+        0.0,                         // heading in degrees around y
+        0.32,                        // minimum distance between fish centers
+        2024,                        // random seed: change for a different arrangement
+    );
+
+    // A light above the tank, like an aquarium lamp, and a dim fill from the front
+    scene.add_light(PointLight::new(Vec3::new(0.5, 5.0, 0.0), Color::new(0.9, 0.9, 0.85)));
+    scene.add_light(PointLight::new(Vec3::new(6.0, 3.0, 2.0), Color::new(0.3, 0.3, 0.3)));
+
+    scene
+}
+
+fn aquarium_scene() {
+    let aspect = HERO_WIDTH as f32 / HERO_HEIGHT as f32;
+    let scene = build_aquarium();
+
+    // Looking at the long side of the tank (from +x)
+    let camera = Camera::new(Vec3::new(4.5, 1.5, 1.2), Vec3::new(0.0, 1.0, 0.0), Vec3::Y, 45.0, aspect);
+    save_at("renders/aquarium.png", &camera, &scene, HERO_WIDTH, HERO_HEIGHT, SAMPLES);
+}
+
 fn main() {
-    mesh_tank_test();
+    aquarium_scene();
+    // box_tank_test();
+    // mesh_tank_test();
     // glass_tank_test();
     // water_cylinder_test();
     // glass_sphere_test();
     // refraction_test();
-    // earth_test(); // Stage 4 render
-}
-
-#[allow(dead_code)]
-fn earth_test() {
-    let aspect = WIDTH as f32 / HEIGHT as f32;
-
-    {
-        let earth_tex = Arc::new(Texture::load("assets/earth-map.jpg").unwrap_or_else(|e| panic!("{}", e)));
-        let earth = Material {
-            diffuse: Color::white(), // white, so the map's colors show as they are
-            specular: Color::new(0.2, 0.2, 0.2),
-            shininess: 32.0,
-            texture: Some(earth_tex),
-            mirror: 0.0,
-            transparency: 0.0,
-            ior: 1.0,
-            absorption: Color::black(),
-        };
-        let mut scene = Scene::new();
-        add_stars(&mut scene, 300);
-        scene.add(make_sphere(Vec3::ZERO, 1.0, earth));
-        scene.add_light(PointLight::new(Vec3::new(3.0, 2.0, 15.0), Color::white()));
-        let camera = Camera::new(Vec3::new(2.0, 0.0, 4.0), Vec3::ZERO, Vec3::Y, 45.0, aspect);
-        save("renders/earth_test.png", &camera, &scene);
-    }
 }

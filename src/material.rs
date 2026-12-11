@@ -35,7 +35,7 @@ pub fn shade_pixel(hit: &Hit, view_dir: Vec3, scene: &Scene) -> Color {
     let v = view_dir.normalize();
 
     let kd = match &mat.texture {
-        Some(tex) => mat.diffuse * tex.sample_nearest(hit.uv),
+        Some(tex) => mat.diffuse * tex.sample_bilinear(hit.uv),
         None => mat.diffuse,
     };    
 

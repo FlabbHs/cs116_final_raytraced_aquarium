@@ -13,9 +13,6 @@ impl Ray {
 
 pub struct Camera {
     pub origin: Vec3,
-    pub u: Vec3,
-    pub v: Vec3,
-    pub w: Vec3,
     pub lower_left: Vec3,
     pub horizontal: Vec3,
     pub vertical: Vec3,
@@ -38,9 +35,6 @@ impl Camera {
 
         Camera {
             origin: eye,
-            u,
-            v,
-            w,
             lower_left,
             horizontal,
             vertical,

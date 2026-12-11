@@ -125,9 +125,15 @@ impl Bvh {
         let mut closest = t_max;
         let mut found = false;
 
-        // Nodes still to visit (a stack instead of recursion)
-        let mut stack = vec![0];
-        while let Some(index) = stack.pop() {
+        // Nodes still to visit (a stack instead of recursion). A fixed-size array
+        // instead of a Vec: no memory allocation on every ray. The tree is
+        // balanced (median splits), so it is only ~log2(items) deep and 64 slots
+        // are far more than any mesh needs.
+        let mut stack = [0usize; 64];
+        let mut top = 1; // stack[0] = root
+        while top > 0 {
+            top -= 1;
+            let index = stack[top];
             let node = &self.nodes[index];
             if !node.bbox.hit(origin, inv_dir, t_min, closest) {
                 continue; // missed this box: skip everything in it
@@ -140,8 +146,9 @@ impl Bvh {
                     }
                 }
             } else {
-                stack.push(node.start);
-                stack.push(node.start + 1);
+                stack[top] = node.start;
+                stack[top + 1] = node.start + 1;
+                top += 2;
             }
         }
         if found { Some(closest) } else { None }

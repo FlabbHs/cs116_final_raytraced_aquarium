@@ -73,10 +73,6 @@ impl Film {
         Film { width, height, pixels }
     }
 
-    pub fn aspect(&self) -> f32 {
-        self.width as f32 / self.height as f32
-    }
-
     pub fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
         let index = (y * self.width + x) as usize;
         if index < self.pixels.len() {
